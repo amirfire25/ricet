@@ -1,104 +1,92 @@
 
-import os
-import random
 import logging
-
+import random
 from telegram import Update, ReactionTypeEmoji
-from telegram.ext import (
-    Application,
-    MessageHandler,
-    ContextTypes,
-    filters,
-)
-from telegram.error import TelegramError, RetryAfter
+from telegram.ext import Application, MessageHandler, ContextTypes, filters
+from telegram.error import TelegramError
 
-TOKEN = os.getenv("9231882140:AAHoPCj3JWVreG2367n5goweORGbh9zfaXg")
+# =====================================
+# توکن ربات را اینجا قرار بده
+# =====================================
+
+BOT_TOKEN = "9231882140:AAHoPCj3JWVreG2367n5goweORGbh9zfaXg"
+
+# =====================================
 
 logging.basicConfig(
-    format="%(asctime)s - %(levelname)s - %(message)s",
-    level=logging.INFO
+    level=logging.INFO,
+    format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
-# نتیجه بازی‌های ایموجی تلگرام
-def is_win(emoji, value):
 
+def get_game_reaction(dice):
+    emoji = dice.emoji
+    value = dice.value
+
+    # قوانین برد و باخت بازی‌ها
     rules = {
-        "🎲": lambda v: v == 6,
-        "🎯": lambda v: v == 6,
-        "🏀": lambda v: v >= 4,
-        "⚽": lambda v: v >= 4,
-        "🎳": lambda v: v >= 5,
-        "🎰": lambda v: v >= 32,
+        "🎲": (6,),
+        "🎯": (6,),
+        "🏀": (4, 5),
+        "⚽": (4, 5),
+        "🎳": (5, 6),
+        "🎰": (32, 64, 96, 128, 160, 192),
     }
 
-    check = rules.get(emoji)
+    winning_values = rules.get(emoji)
 
-    if check:
-        return check(value)
+    if winning_values is None:
+        return random.choice(["❤️", "👍"])
 
-    return value >= 4
+    if value in winning_values:
+        return random.choice(["❤️", "👍"])
+
+    return random.choice(["💔", "👎"])
 
 
-async def react(bot, chat_id, message_id, emoji):
+async def set_reaction(bot, chat_id, message_id, emoji):
     try:
         await bot.set_message_reaction(
             chat_id=chat_id,
             message_id=message_id,
-            reaction=[
-                ReactionTypeEmoji(emoji=emoji)
-            ]
+            reaction=[ReactionTypeEmoji(emoji=emoji)]
         )
 
-    except RetryAfter as e:
-        logging.warning("Rate limited: %s", e)
-
-    except TelegramError as e:
-        logging.warning("Reaction failed: %s", e)
+    except TelegramError as error:
+        logging.warning("Reaction error: %s", error)
 
 
 async def handle_message(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
-
     message = update.effective_message
     chat = update.effective_chat
 
     if not message or not chat:
         return
 
-    if chat.type not in ("group", "supergroup"):
+    if chat.type not in ["group", "supergroup"]:
         return
 
     # پیام بازی تلگرام
     if message.dice:
+        reaction = get_game_reaction(message.dice)
 
-        game = message.dice
-        emoji = game.emoji
-        value = game.value
-
-        success = is_win(emoji, value)
-
-        if success:
-            reaction = random.choice(["❤️", "👍"])
-        else:
-            reaction = random.choice(["💔", "👎"])
-
-        await react(
+        await set_reaction(
             context.bot,
             chat.id,
             message.message_id,
             reaction
         )
-
         return
 
-    # پیام بازی معمولی (Inline Game)
+    # پیام بازی غیرایموجی
     if message.game:
         return
 
-    # تمام پیام‌های معمولی
-    await react(
+    # سایر پیام‌ها
+    await set_reaction(
         context.bot,
         chat.id,
         message.message_id,
@@ -106,19 +94,11 @@ async def handle_message(
     )
 
 
-def main():
+async def main():
+    if not BOT_TOKEN or BOT_TOKEN == "توکن_ربات_خودت_اینجا":
+        raise RuntimeError("توکن ربات را در ابتدای main.py وارد کن!")
 
-    if not TOKEN:
-        raise RuntimeError(
-            "متغیر BOT_TOKEN در Railway تنظیم نشده است."
-        )
-
-    app = (
-        Application.builder()
-        .token(TOKEN)
-        .concurrent_updates(8)
-        .build()
-    )
+    app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(
         MessageHandler(
@@ -127,12 +107,17 @@ def main():
         )
     )
 
-    logging.info("Bot started successfully!")
+    logging.info("Bot is running!")
 
-    app.run_polling(
+    await app.initialize()
+    await app.start()
+    await app.updater.start_polling(
         allowed_updates=Update.ALL_TYPES
     )
 
+    await asyncio.Event().wait()
+
 
 if __name__ == "__main__":
-    main()
+    import asyncio
+    asyncio.run(main())
