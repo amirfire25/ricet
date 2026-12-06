@@ -12,7 +12,7 @@ from telegram.ext import (
 )
 from telegram.error import TelegramError, RetryAfter
 
-TOKEN = os.getenv("BOT_TOKEN")
+TOKEN = os.getenv("9231882140:AAHoPCj3JWVreG2367n5goweORGbh9zfaXg")
 
 logging.basicConfig(
     format="%(asctime)s - %(levelname)s - %(message)s",
