@@ -1,56 +1,76 @@
 
+import asyncio
 import logging
 import random
-from telegram import Update, ReactionTypeEmoji
-from telegram.ext import Application, MessageHandler, ContextTypes, filters
-from telegram.error import TelegramError
 
-# =====================================
-# توکن ربات را اینجا قرار بده
-# =====================================
+from telegram import Update, ReactionTypeEmoji
+from telegram.ext import (
+    Application,
+    MessageHandler,
+    ContextTypes,
+    filters,
+)
+from telegram.error import TelegramError, RetryAfter
+
+# ==========================================
+#             توکن ربات
+# ==========================================
 
 BOT_TOKEN = "9231882140:AAHoPCj3JWVreG2367n5goweORGbh9zfaXg"
 
-# =====================================
+# ==========================================
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s"
 )
 
+# قوانین بازی‌های ایموجی
+def check_game(dice):
 
-def get_game_reaction(dice):
     emoji = dice.emoji
     value = dice.value
 
-    # قوانین برد و باخت بازی‌ها
-    rules = {
-        "🎲": (6,),
-        "🎯": (6,),
-        "🏀": (4, 5),
-        "⚽": (4, 5),
-        "🎳": (5, 6),
-        "🎰": (32, 64, 96, 128, 160, 192),
-    }
+    # تاس
+    if emoji == "🎲":
+        return value == 6
 
-    winning_values = rules.get(emoji)
+    # دارت
+    if emoji == "🎯":
+        return value == 6
 
-    if winning_values is None:
-        return random.choice(["❤️", "👍"])
+    # بسکتبال
+    if emoji == "🏀":
+        return value >= 4
 
-    if value in winning_values:
-        return random.choice(["❤️", "👍"])
+    # فوتبال
+    if emoji == "⚽":
+        return value >= 4
 
-    return random.choice(["💔", "👎"])
+    # بولینگ
+    if emoji == "🎳":
+        return value >= 5
+
+    # اسلات
+    if emoji == "🎰":
+        return value == 64
+
+    return None
 
 
-async def set_reaction(bot, chat_id, message_id, emoji):
+async def add_reaction(bot, chat_id, message_id, emoji):
+
     try:
         await bot.set_message_reaction(
             chat_id=chat_id,
             message_id=message_id,
-            reaction=[ReactionTypeEmoji(emoji=emoji)]
+            reaction=[
+                ReactionTypeEmoji(emoji=emoji)
+            ]
         )
+
+    except RetryAfter as error:
+        logging.warning("Telegram rate limit: %s", error)
 
     except TelegramError as error:
         logging.warning("Reaction error: %s", error)
@@ -60,33 +80,55 @@ async def handle_message(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE
 ):
+
     message = update.effective_message
     chat = update.effective_chat
 
     if not message or not chat:
         return
 
-    if chat.type not in ["group", "supergroup"]:
+    if chat.type not in ("group", "supergroup"):
         return
 
     # پیام بازی تلگرام
     if message.dice:
-        reaction = get_game_reaction(message.dice)
 
-        await set_reaction(
+        result = check_game(message.dice)
+
+        if result is None:
+            return
+
+        if result:
+            reaction = random.choice(["❤️", "👍"])
+            reply = "آفرین! تو بردی 🏆❤️"
+
+        else:
+            reaction = random.choice(["💔", "👎"])
+            reply = "اوه! این دفعه رو باختی 😂💔"
+
+        await add_reaction(
             context.bot,
             chat.id,
             message.message_id,
             reaction
         )
+
+        try:
+            await message.reply_text(
+                reply,
+                allow_sending_without_reply=True
+            )
+        except TelegramError as error:
+            logging.warning("Reply error: %s", error)
+
         return
 
-    # پیام بازی غیرایموجی
+    # بازی‌های غیرایموجی
     if message.game:
         return
 
-    # سایر پیام‌ها
-    await set_reaction(
+    # تمام پیام‌های معمولی
+    await add_reaction(
         context.bot,
         chat.id,
         message.message_id,
@@ -95,10 +137,18 @@ async def handle_message(
 
 
 async def main():
-    if not BOT_TOKEN or BOT_TOKEN == "توکن_ربات_خودت_اینجا":
-        raise RuntimeError("توکن ربات را در ابتدای main.py وارد کن!")
 
-    app = Application.builder().token(BOT_TOKEN).build()
+    if not BOT_TOKEN or BOT_TOKEN == "توکن_ربات_اینجا":
+        raise RuntimeError(
+            "توکن ربات را در ابتدای main.py وارد کن!"
+        )
+
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .concurrent_updates(8)
+        .build()
+    )
 
     app.add_handler(
         MessageHandler(
@@ -107,7 +157,7 @@ async def main():
         )
     )
 
-    logging.info("Bot is running!")
+    logging.info("BOT STARTED")
 
     await app.initialize()
     await app.start()
@@ -115,9 +165,13 @@ async def main():
         allowed_updates=Update.ALL_TYPES
     )
 
-    await asyncio.Event().wait()
+    try:
+        await asyncio.Event().wait()
+    finally:
+        await app.updater.stop()
+        await app.stop()
+        await app.shutdown()
 
 
 if __name__ == "__main__":
-    import asyncio
     asyncio.run(main())
